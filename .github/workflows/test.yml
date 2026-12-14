@@ -11,10 +11,27 @@ on:
   workflow_dispatch:
 
 jobs:
+  setup:
+    name: Setup
+    runs-on: ubuntu-latest
+    outputs:
+      tox_matrix: ${{ steps.dataStep.outputs.myoutput }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        name: Get tox environments
+        with:
+          cache: 'pip'
+      - id: dataStep
+        run: |
+          python -m pip install uv
+          echo "myoutput=$(uv run --only-group tox --quiet --with tox-uv tox list -d --no-desc | sed -E 's/(.*py)([0-9])([0-9]+)/\2.\3/' | jq  --raw-input . | jq -c --slurp)" >> $GITHUB_OUTPUT
+
   Tox:
+    needs: setup
     strategy:
       matrix:
-        python_version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ${{ fromJson(needs.setup.outputs.tox_matrix) }}
         os: [ ubuntu-latest, windows-latest, macos-latest ]
     runs-on: ${{ matrix.os }}
     steps:
@@ -24,7 +41,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python_version }}
+          python-version: ${{ matrix.python-version }}
       - name: Set up Python test environment
         run: python -m pip install uv
       - uses: actions/github-script@v9
@@ -32,7 +49,7 @@ jobs:
         with:
 
           script: |
-            return "py${{matrix.python_version}}".replace('.','')
+            return "py${{matrix.python-version}}".replace('.','')
           result-encoding: string
       - name: Run Python tests
         run: uv run --only-group tox-uv --frozen --isolated tox run --runner=uv-venv-lock-runner -e ${{ steps.tox-env.outputs.result }}
